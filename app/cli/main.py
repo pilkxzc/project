@@ -307,6 +307,17 @@ def process_video(
     run_async(_process())
 
 
+@app.command("меню")
+def interactive_menu():
+    """
+    🖥️ Відкрити інтерактивне меню керування.
+
+    Зручний інтерфейс для всіх операцій системи.
+    """
+    from app.tui.dashboard import run_dashboard
+    run_dashboard()
+
+
 @app.command("версія")
 def show_version():
     """
