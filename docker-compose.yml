@@ -1,0 +1,140 @@
+# === DOCKER COMPOSE ДЛЯ YOUTUBE SHORTS AUTOMATION ===
+# Запуск: docker compose up -d
+
+version: "3.9"
+
+services:
+  # === ГОЛОВНИЙ ДОДАТОК ===
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: shorts-automation
+    restart: unless-stopped
+
+    # Запуск як daemon
+    command: ["daemon"]
+
+    volumes:
+      # Персистентні дані
+      - ./data:/data
+      # Конфігурація
+      - ./.env:/app/.env:ro
+
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://shorts:shorts_password@db:5432/shorts_db
+      - OLLAMA_HOST=http://ollama:11434
+      - WHISPER_MODEL=base
+      - WHISPER_DEVICE=cpu
+      - TZ=America/New_York
+
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+
+    networks:
+      - shorts-network
+
+    # Healthcheck
+    healthcheck:
+      test: ["CMD", "python", "-c", "import app; print('OK')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # === БАЗА ДАНИХ POSTGRESQL ===
+  db:
+    image: postgres:15-alpine
+    container_name: shorts-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: shorts
+      POSTGRES_PASSWORD: shorts_password
+      POSTGRES_DB: shorts_db
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    networks:
+      - shorts-network
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shorts -d shorts_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # === OLLAMA (LOCAL LLM) ===
+  ollama:
+    image: ollama/ollama:latest
+    container_name: shorts-ollama
+    restart: unless-stopped
+
+    volumes:
+      - ollama_data:/root/.ollama
+
+    networks:
+      - shorts-network
+
+    # GPU підтримка (опціонально)
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  # === OLLAMA МОДЕЛЬ ЗАВАНТАЖЕННЯ (одноразово) ===
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: shorts-ollama-pull
+
+    depends_on:
+      - ollama
+
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        sleep 10
+        ollama pull llama3
+        echo "Model llama3 pulled successfully"
+
+    networks:
+      - shorts-network
+
+    restart: "no"
+
+  # === WHISPER СЕРВЕР (опціонально) ===
+  # Якщо потрібен окремий сервіс для транскрипції
+  # whisper:
+  #   image: onerahmet/openai-whisper-asr-webservice:latest
+  #   container_name: shorts-whisper
+  #   restart: unless-stopped
+  #
+  #   environment:
+  #     - ASR_MODEL=base
+  #     - ASR_ENGINE=faster_whisper
+  #
+  #   volumes:
+  #     - whisper_data:/root/.cache
+  #
+  #   networks:
+  #     - shorts-network
+
+# === МЕРЕЖІ ===
+networks:
+  shorts-network:
+    driver: bridge
+
+# === ТОМИ ===
+volumes:
+  postgres_data:
+    driver: local
+  ollama_data:
+    driver: local
+  # whisper_data:
+  #   driver: local
